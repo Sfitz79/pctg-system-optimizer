@@ -73,7 +73,7 @@ jobs:
           if (-not (Test-Path $installer)) { throw "Installer build missing: $installer" }
           $app = Get-Content package.json -Raw | ConvertFrom-Json
           if ($app.version -ne $v) { throw "Release tag version differs from package.json" }
-          $installerVersion = (Get-Item $installer).VersionInfo.ProductVersion
+          $installerVersion = (Get-Item $installer).VersionInfo.ProductVersion.Trim()
           if ($installerVersion -notin $v, "$v.0") { throw "Unexpected installer product version: $installerVersion" }
           $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $portable).Path)
           try {
