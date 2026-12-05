@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "url": "https://github.com/Sfitz79/pctg-system-optimizer/releases/latest/download/PCTG-Optimizer-Setup.exe",
-  "notes": "Gaming workspace redesign with eight navigation blades, official PCTG branding, clearer GPU tooling, corrected disk recovery reporting and reliable administrator relaunch.",
-  "released": "2026-10-25",
+  "notes": "Four organised sections, a hardware scan with automatic before-and-after benchmarks, tier-aware Auto Optimize All, PDF comparison export, Volt and Glitch branding, and an update panel at the bottom of the main page.",
+  "released": "2026-12-05",
   "minimum_version_to_update": "1.2.0"
 }
