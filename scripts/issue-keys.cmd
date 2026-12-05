@@ -14,7 +14,7 @@ REM  launcher asks for explicit confirmation before it passes --commit.
 REM ============================================================================
 setlocal EnableDelayedExpansion
 
-set "REPO=C:\Users\simon\WebStormProjects\pctg-system optimizer"
+set "REPO=%~dp0.."
 set "ISSUER=%REPO%\scripts\issue-free-keys.php"
 set "BUNDLE=%REPO%\scripts\issue-bundle-keys.php"
 
@@ -23,7 +23,7 @@ if not exist "%ISSUER%" (
   echo   Cannot find the issuer script:
   echo     %ISSUER%
   echo.
-  echo   The repo may have moved. This shortcut points at a fixed path.
+  echo   Keep this launcher in the scripts folder next to the PHP issuer.
   echo.
   pause
   exit /b 1
