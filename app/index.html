@@ -44,16 +44,14 @@
     </div>
   </div>
 
-  <section id="update-status" class="update-status" aria-live="polite" hidden>
-    <span id="update-message">Checking for app updates…</span>
-    <button id="btn-check-updates" type="button">Check now</button>
-    <button id="btn-install-update" class="primary" type="button" hidden>Download and install</button>
-  </section>
-
   <!-- LICENSE / ACTIVATION OVERLAY -->
   <div id="license-screen">
     <div class="license-screen-inner">
-      <svg class="official-activation-logo" viewBox="215 215 1045 410" role="img" aria-label="Official PCTG logo"><image href="../assets/pctg-official-logo-v2.png" width="1472" height="832" /></svg>
+      <div class="activation-brand">
+        <img class="brand-mascot" src="../assets/volt.png" alt="Volt">
+        <svg class="official-activation-logo" viewBox="215 215 1045 410" role="img" aria-label="Official PCTG logo"><image href="../assets/pctg-official-logo-v2.png" width="1472" height="832" /></svg>
+        <img class="brand-mascot" src="../assets/glitch.png" alt="Glitch">
+      </div>
       <h2>Activate PCTG Optimizer Pro</h2>
       <p>Enter your license key or purchase a plan to get started.</p>
       <div class="license-tiers">
@@ -66,7 +64,7 @@
         <div class="tier-card">
           <div class="tier-name">Standard</div>
           <div class="tier-price">&pound;30</div>
-          <div class="tier-features">Clean &amp; Clear &bull; Performance Boost &bull; Final Sweep &bull; Restore &bull; Registry &bull; Disk &bull; FPS &bull; Security &bull; GPU Tweaks &bull; System Test &amp; Repair</div>
+          <div class="tier-features">Temporary File Cleanup &bull; Restore &bull; Registry &bull; Disk &bull; FPS &bull; Security &bull; GPU Tweaks &bull; System Test &amp; Repair</div>
           <button class="tier-buy" onclick="window.pctg.openUrl('https://pctgopt.pctechguyonline.com/#pricing')">Buy</button>
         </div>
         <div class="tier-card">
@@ -113,6 +111,9 @@
         </p>
         <p id="purchase-result" style="font-size:12px;margin-top:6px;word-break:break-all"></p>
       </div>
+      <footer class="brand-footer">
+        <a href="https://www.pctechguyonline.com/" data-store-link>pctechguyonline.com</a>
+      </footer>
     </div>
   </div>
 
@@ -127,8 +128,7 @@
       </div>
       <div class="header-right">
         <span id="tier-badge" class="tier-badge" style="display:none"></span>
-        <button id="start-optimize" class="start-btn" title="Run the full one-click optimisation: Clean &amp; Clear, Performance Boost, Final Sweep">Start One-Click Optimisation</button>
-        <button id="btn-settings" class="logout-btn" title="Settings">Settings</button>
+        <button id="start-optimize" data-licensed-phase="cleanup" class="start-btn" title="Run temporary file cleanup">Clean Temporary Files</button>
         <button id="btn-logout" class="logout-btn" title="Logout">Logout</button>
       </div>
     </header>
@@ -139,23 +139,45 @@
       <button id="btn-demo-exit" type="button">Return to activation</button>
     </div>
     <nav id="demo-navigation" class="demo-navigation" aria-label="App sections">
-      <a href="#overview" data-blade="overview">Overview</a>
-      <a href="#optimiser" data-blade="optimiser">Optimiser</a>
-      <a href="#gaming" data-blade="gaming">Gaming</a>
-      <a href="#toolkit" data-blade="toolkit">Toolkit</a>
-      <a href="#startup" data-blade="startup">Startup &amp; hardware</a>
-      <a href="#benchmark" data-blade="benchmark">Benchmark &amp; report</a>
-      <a href="#activity" data-blade="activity">Activity</a>
-      <a href="#settings" data-blade="settings">Settings</a>
+      <a href="#general" data-blade="general">General System Optimisation</a>
+      <a href="#gaming" data-blade="gaming">Game-Specific Optimisation</a>
+      <a href="#fixes" data-blade="fixes">Common System Fixes</a>
+      <a href="#performance" data-blade="performance">System Performance &amp; Stats</a>
     </nav>
 
     <!-- MAIN DASHBOARD -->
     <main class="dashboard">
-      <div class="blade-heading"><span class="blade-eyebrow">YOUR GAMERS EDGE</span><h2 id="blade-title" tabindex="-1">Overview</h2><p id="blade-description">Your PC at a glance. Choose a tool when you are ready.</p></div>
+      <div class="blade-heading">
+        <div><h2 id="blade-title" tabindex="-1">System Performance &amp; Stats</h2><p id="blade-description"></p></div>
+        <div class="section-mascots">
+          <img class="brand-mascot mascot-volt" src="../assets/volt.png" alt="Volt">
+          <img class="brand-mascot mascot-glitch" src="../assets/glitch.png" alt="Glitch">
+        </div>
+      </div>
+      <p id="section-licence-notice" class="blade-empty" hidden>Your licence has no tools in this section.</p>
 
-      <section class="welcome" id="demo-dashboard">
-        <h2>Welcome to PCTG Optimizer Pro</h2>
-        <p>One-Click Optimisation for peak PC performance.</p>
+      <div id="measurement-live" class="measurement-live" hidden>
+        <p id="measurement-status" role="status"></p>
+        <button id="measurement-retry" class="btn" type="button" hidden>Retry benchmark</button>
+      </div>
+      <section id="measurement-panel" class="section" hidden>
+        <h3 class="section-title">System scan &amp; benchmark</h3>
+        <table id="measurement-results" hidden>
+          <thead><tr><th scope="col">Metric</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <details open>
+          <summary>Detected hardware</summary>
+          <dl id="measurement-hardware"></dl>
+        </details>
+        <p class="benchmark-note">Canvas FPS measures this app. Web response tests public sites and can vary. Memory and free space are snapshots. Changes that need a restart may appear only after reboot.</p>
+      </section>
+      <section id="auto-optimise" class="section" hidden>
+        <h3 class="section-title">Automatic optimisation</h3>
+        <p id="auto-plan"></p>
+        <button id="auto-optimize-all" class="btn primary" type="button" disabled>Auto Optimize All</button>
+        <button id="auto-stop" class="btn" type="button" hidden>Stop After Current Tool</button>
+        <p class="benchmark-note">The sequence uses unattended checks and maintenance from your licence. Repair, rollback, uninstall and driver-specific changes remain available as individual tools where included.</p>
       </section>
 
       <section id="demo-system-scan" class="section demo-system-scan" hidden aria-live="polite">
@@ -166,17 +188,33 @@
         <ul id="demo-scan-recommendations"></ul>
       </section>
 
-      <!-- TUNE UP WINDOWS -->
-      <section class="tuneup-banner" id="demo-optimise">
+      <section class="tuneup-banner" id="demo-optimise" data-licensed-phase="cleanup">
         <div class="tuneup-copy">
-          <h2>Tune Up Windows</h2>
-          <p>One click, full tune-up - clean the junk, boost performance and sweep up the leftovers. Runs the safe three-phase protocol.</p>
+          <h3>Temporary File Cleanup</h3>
+          <p>Remove top-level .tmp and .temp files that are at least seven days old from this account’s local temporary folder.</p>
         </div>
-        <button id="btn-tuneup" class="btn primary" title="Run the full Tune Up: Clean &amp; Clear, Performance Boost, Final Sweep">Run Tune Up Now</button>
+        <button id="btn-tuneup" class="btn primary" type="button">Clean Temporary Files</button>
+      </section>
+
+      <section id="game-settings" class="section" data-licensed-phase="fps">
+        <h3 class="section-title">Optimise a game</h3>
+        <label for="game-profile">Game</label>
+        <select id="game-profile">
+          <option value="fortnite">Fortnite</option>
+          <option value="minecraft">Minecraft Java Edition</option>
+          <option value="other">Another game</option>
+        </select>
+        <p id="game-settings-advice"></p>
+        <p>On PCs with two GPUs, choose your game under Windows Graphics settings and select the high-performance GPU. Restart the game to apply the preference.</p>
+        <div class="bench-controls">
+          <button id="game-open-graphics" class="btn" type="button">Open Windows Graphics Settings</button>
+          <button id="game-bench-after" class="btn" type="button">Benchmark After Game Settings</button>
+        </div>
+        <p id="game-settings-status" role="status"></p>
       </section>
 
       <!-- GAMING MODE (safe, reversible tweaks only) -->
-      <section class="tuneup-banner gaming-mode-banner" id="gaming-section">
+      <section class="tuneup-banner gaming-mode-banner" id="gaming-section" data-licensed-phase="fps">
         <div class="tuneup-copy">
           <h2>Gaming Mode</h2>
           <p>Stops known background launchers from competing with your game, and reports whether hardware-accelerated GPU scheduling is already on. Safe, reversible changes only - no aggressive registry edits.</p>
@@ -191,22 +229,6 @@
       </section>
       <div id="gaming-mode-result" class="gaming-mode-result" style="display:none"></div>
 
-      <!-- ONE-CLICK SETTINGS -->
-      <div id="settings-panel" class="settings-panel" style="display:none">
-        <h3>One-Click Optimisation Settings</h3>
-        <p class="settings-hint">Choose which phases the One-Click Optimisation / Tune Up runs. Unchecked steps are skipped.</p>
-        <label class="settings-step" title="Removes temp files, cache and system junk for a fresh start.">
-          <input type="checkbox" data-tuneup-step="cleanup" /> <span>Clean &amp; Clear</span>
-        </label>
-        <label class="settings-step" title="Boosts system speed and responsiveness with advanced tweaks.">
-          <input type="checkbox" data-tuneup-step="performance" /> <span>Performance Boost</span>
-        </label>
-        <label class="settings-step" title="Final clean-up pass to consolidate all optimizations.">
-          <input type="checkbox" data-tuneup-step="final" /> <span>Final Sweep</span>
-        </label>
-        <button id="settings-reset" class="settings-reset" title="Turn every phase back on.">Reset to defaults</button>
-      </div>
-
       <!-- SYSTEM STATS ROW -->
       <div class="stats-row" id="system-stats">
         <div class="stat-box">
@@ -218,11 +240,6 @@
           <span class="stat-label">RAM</span>
           <span class="stat-value" id="stat-ram">0%</span>
           <div class="stat-bar"><div class="stat-fill" id="bar-ram"></div></div>
-        </div>
-        <div class="stat-box">
-          <span class="stat-label">GPU</span>
-          <span class="stat-value" id="stat-gpu-pct">0%</span>
-          <div class="stat-bar"><div class="stat-fill" id="bar-gpu"></div></div>
         </div>
         <div class="stat-box">
           <span class="stat-label">Disk</span>
@@ -240,17 +257,9 @@
       </div>
 
       <section id="pro-first-run" class="section pro-first-run" style="display:none" aria-live="polite">
-        <h3 class="section-title">Pro system check &amp; benchmark</h3>
-        <p id="pro-first-run-status">Scanning this computer. No changes will be made without your selection.</p>
-        <div id="pro-system-summary" class="pro-system-summary"></div>
-        <div id="pro-startup-recommendations"></div>
+        <h3 class="section-title">Pro hardware tools</h3>
+        <p id="pro-first-run-status">Loading startup items and hardware tools…</p>
         <div id="hardware-tuning-tools" class="hardware-tuning-tools"></div>
-        <div class="pro-first-run-actions">
-          <button id="pro-apply-recommendations" class="btn primary" disabled>Apply selected startup changes &amp; run final benchmark</button>
-          <button id="pro-skip-recommendations" class="btn" disabled>Skip changes &amp; run final benchmark</button>
-          <button id="pro-retry-scan" class="btn" style="display:none">Retry system scan</button>
-        </div>
-        <div id="pro-benchmark-comparison" class="pro-benchmark-comparison"></div>
       </section>
 
       <section id="startup-manager" class="section" style="display:none">
@@ -266,20 +275,10 @@
       </section>
 
       <!-- TOGGLE ROW -->
-      <div class="toggles" id="advanced-actions">
+      <div class="toggles" id="advanced-actions" data-licensed-phase="pro">
         <div class="toggle-card" data-toggle="proMode" title="Deep system cleanup and performance boost.">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3z"/></svg>
           <h3>PRO Optimisation</h3>
-          <button class="advanced-run" type="button">Run tool</button>
-        </div>
-        <div class="toggle-card" data-toggle="internet" title="Improves speed, stability, and online gaming latency.">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M12 3C7 3 2.7 5.6 1 9.5l2.2 1C4.5 8 8 6 12 6s7.5 2 8.8 4.5l2.2-1C21.3 5.6 17 3 12 3zm0 6c-3 0-5.5 1.7-6.5 4.1l2.2 1C8.4 12.2 10 11 12 11s3.6 1.2 4.3 3.1l2.2-1C17.5 10.7 15 9 12 9zm0 5c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
-          <h3>Network Optimisation</h3>
-          <button class="advanced-run" type="button">Run tool</button>
-        </div>
-        <div class="toggle-card" data-toggle="gpuBoost" title="Boosts FPS and graphics performance automatically.">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M3 7v10h18V7H3zm16 8H5V9h14v6zm-4-5h-2v2h2V10zm-4 0H9v2h2V10z"/></svg>
-          <h3>Gaming Tweaks</h3>
           <button class="advanced-run" type="button">Run tool</button>
         </div>
       </div>
@@ -322,20 +321,10 @@
           <h4>Windows System Repair</h4>
           <p>Check and repair Windows system files.</p>
         </div>
-        <div class="card" data-phase="performance" title="Apply Windows performance settings; this does not install drivers.">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M22 7l-2 2-3-3 2-2c-1-1-2.5-1-3.5 0L12 7l5 5 3.5-3.5c1-1 1-2.5 0-3.5zM2 17v5h5l11-11-5-5L2 17z"/></svg>
-          <h4>Performance Boost</h4>
-          <p>Apply the Windows performance tuning phase.</p>
-        </div>
         <div class="card" data-phase="internet" title="Run network and DNS tuning.">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2zm-1 17.9A8 8 0 0 1 4.1 13H11v6.9zm0-8.9H4.1A8 8 0 0 1 11 4.1V11zm2 8.9V13h6.9A8 8 0 0 1 13 19.9zm0-8.9V4.1A8 8 0 0 1 19.9 11H13z"/></svg>
           <h4>Network &amp; DNS</h4>
           <p>Boost your DNS speed.</p>
-        </div>
-        <div class="card" data-phase="cleanup" title="Speeds up website loading and browsing.">
-          <svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2zm5 10h-4v5h-2v-5H7v-2h4V5h2v5h4v2z"/></svg>
-          <h4>Clean &amp; Clear</h4>
-          <p>Remove temporary files and cached clutter.</p>
         </div>
         <div class="card" data-phase="security" title="Run the security hardening phase.">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-5a8 8 0 0 0-12 0l2 2a5 5 0 0 1 8 0l2-2zm4-4a14 14 0 0 0-20 0l2 2a11 11 0 0 1 16 0l2-2z"/></svg>
@@ -367,6 +356,19 @@
           <h4>Context Menu Manager</h4>
           <p>Clean up the right-click menu — disable unwanted entries in one click.</p>
         </div>
+
+        <div class="card" data-phase="deep">
+          <h4>Deep Optimisation</h4>
+          <p>Run the licensed Windows deep optimisation tool.</p>
+        </div>
+        <div class="card" data-phase="restore">
+          <h4>Create a Restore Point</h4>
+          <p>Ask Windows to create a restore point before you make system changes.</p>
+        </div>
+        <div class="card" data-phase="restore-open">
+          <h4>Open System Restore</h4>
+          <p>Use Windows to review and select a restore point.</p>
+        </div>
       </div>
 
       <!-- BENCHMARK / REPORT SECTION -->
@@ -374,7 +376,7 @@
         <h3 class="section-title">Benchmark &amp; Report</h3>
         <p class="benchmark-note">The built-in graphics test measures this app’s canvas rendering. It is not a game FPS test or a 3DMark score. Network results measure web response time.</p>
         <div class="bench-controls">
-          <button id="btn-bench-full" class="btn primary" title="Run the full before/after benchmark (FPS + network) to measure your gains.">Run Full Benchmark</button>
+          <button id="btn-bench-full" class="btn primary" title="Run a standalone canvas and network benchmark.">Run Standalone Benchmark</button>
           <button id="btn-bench-fps" class="btn" title="Measure average FPS only.">FPS Only</button>
           <button id="btn-bench-net" class="btn" title="Measure average network response time only.">Network Only</button>
           <button id="btn-report" class="btn" title="Refresh the in-app optimisation report with your latest results.">View Report</button>
@@ -383,16 +385,6 @@
         <div id="bench-results-box" class="results-box" style="display:none"></div>
         <canvas id="bench-canvas" style="display:none" width="200" height="200"></canvas>
       </div>
-
-      <!-- PROGRESS SECTION -->
-      <div id="progress-container" class="section" style="display:none">
-        <h3 class="section-title" id="progress-label">Running...</h3>
-        <div class="progress-bar-bg"><div class="progress-bar-fill" id="progress-bar"></div></div>
-        <p id="progress-status" class="progress-status"></p>
-      </div>
-
-      <!-- LOG -->
-      <pre id="log" class="log" aria-label="Activity log" role="log"></pre>
 
       <!-- OPTIMISATION REPORT -->
       <div id="report-section" class="section" style="display:none">
@@ -404,21 +396,42 @@
           </div>
           <div>
             <h4>Improvements</h4>
-            <div class="result-row"><span>FPS</span><span id="report-fps" class="result-val">--</span></div>
-            <div class="result-row"><span>Network</span><span id="report-net" class="result-val">--</span></div>
-            <div class="result-row"><span>Overall</span><span id="report-overall" class="result-val highlight">--</span></div>
             <div class="result-row"><span>Disk space recovered this session</span><span id="report-disk" class="result-val">--</span></div>
           </div>
         </div>
         <div id="report-changelog" class="changelog"></div>
       </div>
 
+      <aside class="upgrade-links" aria-label="PC upgrades and new systems">
+        <p>Looking for an upgrade or a new PC?</p>
+        <div class="bench-controls">
+          <a class="btn" href="https://www.pctechguyonline.com/shop/" data-store-link>Browse Catalogue</a>
+          <a class="btn primary" href="https://pctechguy.app/builder" data-store-link>Open PC Builder</a>
+        </div>
+      </aside>
+      <section id="update-status" class="section update-status" data-blade-hidden aria-labelledby="update-title">
+        <div>
+          <h3 id="update-title" class="section-title">App updates</h3>
+          <p id="update-message" role="status">Check for a new version of Optimizer Pro.</p>
+        </div>
+        <div class="bench-controls">
+          <button id="btn-check-updates" class="btn" type="button">Check for Updates</button>
+          <button id="btn-install-update" class="btn primary" type="button" hidden>Download and Install</button>
+        </div>
+      </section>
     </main>
 
-    <!-- FOOTER -->
-    <footer class="footer">
-      <p>&copy; 2026 PcTechGuyOnline &mdash; All rights reserved.</p>
-    </footer>
+    <section id="activity-panel" class="activity-panel" aria-labelledby="activity-title">
+      <h3 id="activity-title">Console &amp; activity</h3>
+      <div id="progress-container" style="display:none">
+        <strong id="progress-label"></strong>
+        <p id="progress-status" class="progress-status"></p>
+      </div>
+      <pre id="log" class="log" aria-label="Activity log" role="log" aria-live="off" tabindex="0"></pre>
+      <footer class="brand-footer">
+        <a href="https://www.pctechguyonline.com/" data-store-link>pctechguyonline.com</a>
+      </footer>
+    </section>
   </div>
 
   <script src="three.min.js"></script>

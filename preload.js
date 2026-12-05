@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('pctg', {
   runPhase: (phase) => ipcRenderer.invoke('pctg:run-phase', phase),
+  runAutomaticStep: (phase) => ipcRenderer.invoke('pctg:run-automatic-step', phase),
   checkLicense: () => ipcRenderer.invoke('pctg:check-license'),
   startDemo: () => ipcRenderer.invoke('pctg:start-demo'),
   demoSystemScan: () => ipcRenderer.invoke('pctg:demo-system-scan'),
@@ -11,6 +12,9 @@ contextBridge.exposeInMainWorld('pctg', {
   exportPdf: (data) => ipcRenderer.invoke('pctg:export-pdf', data),
   getPurchaseUrl: () => ipcRenderer.invoke('pctg:get-purchase-url'),
   getStats: () => ipcRenderer.invoke('pctg:get-stats'),
+  scanLicensedSystem: () => ipcRenderer.invoke('pctg:scan-licensed-system'),
+  getBenchmarkSnapshot: () => ipcRenderer.invoke('pctg:benchmark-snapshot'),
+  openGameGraphicsSettings: () => ipcRenderer.invoke('pctg:open-game-graphics-settings'),
   getAnalytics: () => ipcRenderer.invoke('pctg:get-analytics'),
   generateReport: (phases) => ipcRenderer.invoke('pctg:generate-report', phases),
   getTierInfo: () => ipcRenderer.invoke('pctg:get-tier-info'),

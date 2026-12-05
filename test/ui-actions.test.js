@@ -14,20 +14,30 @@ function setup(bridge={}) {
   const cards=[...html.matchAll(/class="card[^"\n]*" data-phase="([^"]+)"/g)].map(m=>new Element({phase:m[1]}));
   const gpu=['nvidia','amd','intel'].map(brand=>new Element({gpuBrand:brand}));
   const get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
-  const storage=new Map(); const calls=[];
+  const storage=new Map(); const calls=[]; const comparisons=[];
   const document={getElementById:get,addEventListener(){},querySelectorAll:s=>s==='.card[data-phase]'?cards:s==='.gpu-brand-btn'?gpu:[]};
-  const context={document,activeTier:'pro',demoMode:false,window:{pctg:{onPhaseProgress(){},runPhase:async phase=>{calls.push(phase);return 'done';},getDiskSpace:async()=>({free:1000000000}),...bridge}},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,v)=>storage.set(key,v)},getTuneUpSettings:()=>({cleanup:true,performance:true,final:true}),refreshReport(){},logout(){},setTimeout:()=>1,clearTimeout(){},console};
+  let busy = false;
+  const context={document,activeTier:'pro',demoMode:false,window:{pctg:{onPhaseProgress(){},runPhase:async phase=>{calls.push(phase);return 'done';},runAutomaticStep:async phase=>calls.push(phase),getDiskSpace:async()=>({free:1000000000}),...bridge}},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,v)=>storage.set(key,v)},automaticPlan:[{phase:'cleanup',label:'Cleanup',regular:true},{phase:'disk',label:'Disk check'}],refreshReport(){},logout(){},setTimeout:()=>1,clearTimeout(){},console};
+  context.runMeasuredAction = async (label, action) => {
+    if (busy || context.demoMode) return;
+    busy = true;
+    try {
+      if (await action()) comparisons.push(label);
+    } finally {
+      busy = false;
+    }
+  };
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf('function initOptimizer()'),source.indexOf('// ======== Toggle Cards'))+'\ninitOptimizer();',context);
-  return {context,cards,gpu,get,calls,storage};
+  return {context,cards,gpu,get,calls,storage,comparisons};
 }
 (async()=>{
   const fixture=setup();
   for(const card of fixture.cards.filter(c=>c.dataset.phase!=='gpu-select'))await card.handlers.click();
   for(const button of fixture.gpu)await button.handlers.click({stopPropagation(){}});
-  const expected=['registry','disk','fps','winfix','performance','internet','cleanup','security','master','repair','uninstaller','duplicates','contextmenu','gpu-nvidia','gpu-amd','gpu-intel'];
+  const expected=['registry','disk','fps','winfix','internet','security','master','repair','uninstaller','duplicates','contextmenu','deep','restore','restore-open','gpu-nvidia','gpu-amd','gpu-intel'];
   assert.deepEqual(fixture.calls.sort(),expected.sort());
-  console.log('PASS: all 16 module and GPU actions dispatch the expected phase through the bridge.');
+  console.log('PASS: module and GPU actions dispatch the expected phase through the bridge.');
   const denied=setup({runPhase:async()=>{throw new Error('Licence does not include this phase');}});
   await denied.cards[0].handlers.click();
   assert.equal(denied.storage.has('pctg_completed_phases'),false);
@@ -44,8 +54,11 @@ function setup(bridge={}) {
   await preview.cards[0].handlers.click();assert.equal(preview.calls.length,0);
   console.log('PASS: preview mode cannot invoke paid module actions.');
   const tune=setup();await tune.get('btn-tuneup').onclick();
-  assert.deepEqual(tune.calls,['cleanup','performance','final']);
-  console.log('PASS: tune-up executes Clean, Boost and Final Sweep in order.');
+  assert.deepEqual(tune.calls,['cleanup']);
+  const automatic=setup();await automatic.get('auto-optimize-all').onclick();
+  assert.deepEqual(automatic.calls,['cleanup','disk']);
+  assert.deepEqual(automatic.comparisons,['Auto Optimize All']);
+  console.log('PASS: automatic optimisation runs in sequence and requests one comparison.');
   const failed=setup({runPhase:async()=>{throw Error('Failed phase');}});
   await failed.get('btn-tuneup').onclick();
   assert.equal(failed.storage.has('pctg_completed_phases'),false);

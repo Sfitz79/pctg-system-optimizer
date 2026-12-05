@@ -71,6 +71,19 @@ jobs:
           $installer = "./dist/public/PCTG-Optimizer-Setup.exe"
           if (-not (Test-Path $portable)) { throw "Portable build missing: $portable" }
           if (-not (Test-Path $installer)) { throw "Installer build missing: $installer" }
+          $app = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($app.version -ne $v) { throw "Release tag version differs from package.json" }
+          $installerVersion = (Get-Item $installer).VersionInfo.ProductVersion
+          if ($installerVersion -notin $v, "$v.0") { throw "Unexpected installer product version: $installerVersion" }
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $portable).Path)
+          try {
+            $entries = $zip.Entries.FullName -replace '\\', '/'
+            if ('PCTG Optimizer Pro.exe' -notin $entries -or 'resources/app.asar' -notin $entries) {
+              throw "Portable ZIP must contain the app executable and resources/app.asar"
+            }
+          } finally {
+            $zip.Dispose()
+          }
           New-Item -ItemType Directory -Force -Path ./release | Out-Null
           Copy-Item $portable -Destination "./release/pctg-optimizer-portable.zip"
           Copy-Item $installer -Destination "./release/PCTG-Optimizer-Setup.exe"

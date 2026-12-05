@@ -3,10 +3,17 @@ let demoMode = false;
 
 document.addEventListener('click', (event) => {
   if (!demoMode || !event.target.closest('#app')) return;
-  if (event.target.closest('#demo-navigation, #btn-settings, #btn-demo-exit, #btn-demo-scan')) return;
+  if (event.target.closest('#demo-navigation, #btn-check-updates, #btn-demo-exit, #btn-demo-scan, [data-store-link]')) return;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);
+
+document.addEventListener('click', event => {
+  const link = event.target.closest('[data-store-link]');
+  if (!link) return;
+  event.preventDefault();
+  window.pctg.openUrl(link.href);
+});
 
 document.addEventListener('change', (event) => {
   if (!demoMode || !event.target.closest('#app')) return;
@@ -29,9 +36,13 @@ function setDemoMode(enabled) {
     card.setAttribute('aria-disabled', String(enabled));
     card.tabIndex = enabled ? -1 : 0;
   });
+  if (enabled) {
+    showLicensedTools(null);
+    window.pctgNavigate?.('performance', false);
+  }
 
   app.querySelectorAll('button, input, select, textarea').forEach((control) => {
-    if (control.id === 'btn-settings' || control.id === 'btn-demo-exit' || control.id === 'btn-demo-scan') return;
+    if (control.id === 'btn-check-updates' || control.id === 'btn-demo-exit' || control.id === 'btn-demo-scan') return;
     if (enabled) {
       if (!Object.hasOwn(control.dataset, 'demoWasDisabled')) control.dataset.demoWasDisabled = String(control.disabled);
       control.disabled = true;
@@ -41,7 +52,7 @@ function setDemoMode(enabled) {
     }
   });
 }
-let proLaunchFlowStarted = false;
+
 let latestUpdate = null;
 let updateCheckRunning = false;
 
@@ -59,7 +70,6 @@ function renderUpdateStatus() {
 async function checkForAppUpdates() {
   if (updateCheckRunning) return;
   updateCheckRunning = true;
-  document.getElementById('update-status').hidden = false;
   const message = document.getElementById('update-message');
   const checkButton = document.getElementById('btn-check-updates');
   checkButton.disabled = true;
@@ -383,65 +393,81 @@ let burstFired = false;
 // ======== License / Activation ========
 async function checkLicense() {
   const result = await window.pctg.checkLicense();
-  activeTier = result.tier;
-  if (result.valid) setDemoMode(false);
-  renderUpdateStatus();
-  const overlay = document.getElementById("license-screen");
-  const appContainer = document.getElementById("app");
-  if (!result.valid) {
-    if (overlay) overlay.style.display = "flex";
-    if (appContainer) { appContainer.style.display = "none"; appContainer.style.opacity = "0"; }
-    document.getElementById("license-error").innerText = "";
+  if (result.valid) {
+    await openLicensedApp(result.tier);
   } else {
-    if (overlay) overlay.style.display = "none";
-    if (appContainer) { appContainer.style.display = "block"; setTimeout(() => { appContainer.style.opacity = "1"; }, 10); }
-    showTierBadge();
-    resetInactivityTimer();
-    document.getElementById("license-input").value = "";
-    const proFirstRun = document.getElementById('pro-first-run');
-    const startupManager = document.getElementById('startup-manager');
-    if (activeTier === 'pro') {
-      if (proFirstRun) proFirstRun.style.display = 'block';
-      if (startupManager) startupManager.style.display = 'block';
-      if (!proLaunchFlowStarted) {
-        proLaunchFlowStarted = true;
-        startProLaunchFlow();
-      }
-    } else {
-      if (proFirstRun) proFirstRun.style.display = 'none';
-      if (startupManager) startupManager.style.display = 'none';
-    }
-    window.pctgNavigate?.(document.getElementById('app').dataset.activeBlade || 'overview', false);
-    if (activeTier !== 'pro' && !localStorage.getItem('pctg_bench_before')) {
-      setTimeout(() => runAllBenchmarks('Initial Baseline Benchmark (Before)'), 1000);
-    }
-    if (activeTier === 'standard') {
-      window.pctg.analyzeSystem().then(analysis => {
-        if (analysis && analysis.commandsCount > 0) {
-          console.log('[PCTG AI] System analyzed: ' + analysis.specs.cpu.model + ' | ' + analysis.specs.gpu.model + ' | ' + analysis.specs.ram.totalGB + 'GB RAM | ' + analysis.commandsCount + ' custom optimizations ready');
-        }
-      }).catch(error => console.error('[PCTG AI] System analysis failed:', error));
-    }
+    document.getElementById('license-screen').style.display = 'flex';
+    document.getElementById('app').style.display = 'none';
+    document.getElementById('license-error').textContent = result.message || '';
   }
 }
 
-document.getElementById("activate-btn").onclick = async () => {
-  const key = document.getElementById("license-input").value.trim();
-  if (!key) { document.getElementById("license-error").innerText = "Enter a license key."; return; }
-  document.getElementById("license-error").innerText = "Activating...";
-  document.getElementById("activate-btn").disabled = true;
-  const result = await window.pctg.activateLicense(key);
-  document.getElementById("activate-btn").disabled = false;
-  if (!result.success) {
-    document.getElementById("license-error").innerText = result.message || "Invalid or already-used key.";
-  } else {
-    const overlay = document.getElementById("license-screen");
-    const appContainer = document.getElementById("app");
-    if (overlay) overlay.style.display = "none";
-    if (appContainer) { appContainer.style.display = "block"; setTimeout(() => { appContainer.style.opacity = "1"; }, 10); }
-        checkLicense().catch(error => console.error('[license] startup validation failed', error));
-        checkForAppUpdates();
-        setInterval(checkForAppUpdates, 6 * 60 * 60 * 1000);
+async function openLicensedApp(tier) {
+  if (activeTier === tier && measurement) return;
+  activeTier = tier;
+  setDemoMode(false);
+  document.getElementById('license-screen').style.display = 'none';
+  const app = document.getElementById('app');
+  app.style.display = 'block';
+  setTimeout(() => { app.style.opacity = '1'; }, 10);
+  document.getElementById('license-input').value = '';
+  showTierBadge();
+  resetInactivityTimer();
+  const isPro = tier === 'pro';
+  document.getElementById('pro-first-run').style.display = isPro ? 'block' : 'none';
+  document.getElementById('startup-manager').style.display = isPro ? 'block' : 'none';
+  measurement = { baseline: null, latest: null, pending: null };
+  document.getElementById('measurement-panel').hidden = false;
+  document.getElementById('measurement-live').hidden = false;
+  document.getElementById('measurement-hardware').replaceChildren();
+  renderMeasurement();
+  const session = measurement;
+  const catalogue = await window.pctg.getTierInfo().catch(() => null);
+  if (measurement !== session) return;
+  const phases = catalogue?.tiers?.[tier]?.unlocks || [];
+  showLicensedTools(phases);
+  configureAutomaticPlan(phases);
+  window.pctgNavigate?.('performance');
+  await startBaseline();
+  if (measurement === session && isPro) loadProStartupTools();
+  checkForAppUpdates();
+}
+
+function showLicensedTools(phases) {
+  const allowed = phase => !phases || phases.includes(phase);
+  for (const control of document.querySelectorAll('[data-licensed-phase]')) {
+    control.hidden = !allowed(control.dataset.licensedPhase);
+  }
+  for (const card of document.querySelectorAll('.card[data-phase]')) {
+    const phase = card.dataset.phase;
+    card.hidden = phase === 'gpu-select'
+      ? !['gpu-nvidia', 'gpu-amd', 'gpu-intel'].some(allowed)
+      : !allowed(phase === 'restore-open' ? 'restore' : phase);
+  }
+  for (const button of document.querySelectorAll('.gpu-brand-btn')) {
+    button.hidden = !allowed('gpu-' + button.dataset.gpuBrand);
+  }
+}
+
+document.getElementById('activate-btn').onclick = async () => {
+  const input = document.getElementById('license-input');
+  const button = document.getElementById('activate-btn');
+  const status = document.getElementById('license-error');
+  const key = input.value.trim();
+  if (!key) { status.textContent = 'Enter a licence key.'; return; }
+  status.textContent = 'Activating...';
+  button.disabled = true;
+  try {
+    const result = await window.pctg.activateLicense(key);
+    if (!result.success) {
+      status.textContent = result.message || 'Invalid or already-used key.';
+      return;
+    }
+    await openLicensedApp(result.tier);
+  } catch (error) {
+    status.textContent = error.message || 'Activation failed.';
+  } finally {
+    button.disabled = false;
   }
 };
 
@@ -468,16 +494,6 @@ document.getElementById('btn-demo-exit').addEventListener('click', () => {
   document.getElementById('app').style.display = 'none';
   document.getElementById('app').style.opacity = '0';
   document.getElementById('license-screen').style.display = 'flex';
-});
-
-document.getElementById('demo-navigation').addEventListener('click', (event) => {
-  const link = event.target.closest('a[data-demo-settings]');
-  if (!link) return;
-  event.preventDefault();
-  const settingsButton = document.getElementById('btn-settings');
-  const settingsPanel = document.getElementById('settings-panel');
-  if (settingsPanel && settingsPanel.style.display !== 'block') settingsButton.click();
-  settingsPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
 /*
@@ -516,28 +532,22 @@ document.getElementById('btn-pay-paypal').onclick = async () => {
 function initOptimizer() {
   const logEl = document.getElementById('log');
   const progressContainer = document.getElementById('progress-container');
-  const progressBar = document.getElementById('progress-bar');
   const progressLabel = document.getElementById('progress-label');
   const progressStatus = document.getElementById('progress-status');
-  let stepCount = 0;
   const log = (msg) => {
     logEl.textContent += msg + '\n';
     logEl.scrollTop = logEl.scrollHeight;
   };
-  function showProgress(label, percent, status) {
+  function showProgress(label, status) {
     progressContainer.style.display = 'block';
     progressLabel.textContent = label;
-    progressBar.style.width = percent + '%';
     progressStatus.textContent = status || '';
   }
   function hideProgress() {
     progressContainer.style.display = 'none';
-    progressBar.style.width = '0%';
   }
   window.pctg.onPhaseProgress((data) => {
-    stepCount++;
-    const pct = Math.min(Math.round((stepCount / 15) * 100), 95);
-    showProgress(data.label, pct, data.line);
+    showProgress(data.label, data.line);
     log(data.line);
   });
   function trackPhase(label) {
@@ -549,27 +559,68 @@ function initOptimizer() {
     refreshReport();
   }
   let phaseRunning = false;
-  let tuneUpRunning = false;
   let progressTimer;
   let recoveredBytes = 0;
+  const stopAuto = document.getElementById('auto-stop');
+  let stopRequested = false;
+  stopAuto.onclick = () => {
+    stopRequested = true;
+    stopAuto.disabled = true;
+    log('Stop requested. The current tool will finish before the follow-up benchmark.');
+  };
+  document.getElementById('auto-optimize-all').onclick = () =>
+    runMeasuredAction('Auto Optimize All', async () => {
+      const steps = automaticPlan;
+      stopRequested = false;
+      stopAuto.hidden = false;
+      stopAuto.disabled = false;
+      let completed = 0;
+      try {
+        for (const step of steps) {
+          if (stopRequested || !activeTier || demoMode) break;
+          log(`▶ Auto Optimize All · ${step.label}`);
+          if (step.regular) {
+            if (await runPhase(step.phase, step.label)) completed++;
+            continue;
+          }
+          try {
+            await window.pctg.runAutomaticStep(step.phase);
+            completed++;
+            trackPhase(step.label);
+            log(`✔ ${step.label} finished.`);
+          } catch (error) {
+            log(`✖ ${step.label}: ${error.message || error}`);
+          }
+        }
+        log(`Auto Optimize All ${stopRequested ? 'stopped' : 'finished'}. ${completed} of ${steps.length} steps completed.`);
+        return completed > 0;
+      } finally {
+        stopAuto.hidden = true;
+      }
+    });
   async function runPhase(phase, label) {
     if (demoMode || !activeTier || phaseRunning) return false;
     phaseRunning = true;
     clearTimeout(progressTimer);
     let beforeSpace;
-    if (phase === 'cleanup' || phase === 'final') {
+    if (phase === 'cleanup' || phase === 'disk') {
       try { beforeSpace = await window.pctg.getDiskSpace(); } catch {}
     }
-    stepCount = 0;
-    showProgress(label, 0, 'Starting...');
+    showProgress(label, 'Starting...');
     log(`▶ ${label}`);
     try {
-      const output = await window.pctg.runPhase(phase);
+      await window.pctg.runPhase(phase);
       trackPhase(label);
-      showProgress(label, 100, 'Complete');
+      showProgress(label, 'Complete');
       log(`✔ ${label} done.`);
-      if (beforeSpace?.free > 0) {
-        try { const afterSpace = await window.pctg.getDiskSpace(); recoveredBytes += Math.max(0, afterSpace.free - beforeSpace.free); document.getElementById('report-disk').textContent = (recoveredBytes / 1073741824).toFixed(2) + ' GB'; } catch {}
+      if (Number.isFinite(beforeSpace?.free)) {
+        try {
+          const afterSpace = await window.pctg.getDiskSpace();
+          if (Number.isFinite(afterSpace.free)) {
+            recoveredBytes += Math.max(0, afterSpace.free - beforeSpace.free);
+            document.getElementById('report-disk').textContent = (recoveredBytes / 1073741824).toFixed(2) + ' GiB';
+          }
+        } catch {}
       }
       progressTimer = setTimeout(hideProgress, 2500);
       return true;
@@ -580,8 +631,8 @@ function initOptimizer() {
     } finally { phaseRunning = false; }
   }
   document.addEventListener('pctg:request-phase', event => {
-    if (tuneUpRunning || phaseRunning || demoMode || !activeTier) return;
-    runPhase(event.detail.phase, event.detail.label);
+    if (phaseRunning || demoMode || !activeTier) return;
+    runMeasuredAction(event.detail.label, () => runPhase(event.detail.phase, event.detail.label));
   });
   // Wire feature grid cards
   const phaseMap = {
@@ -589,9 +640,11 @@ function initOptimizer() {
     disk: 'Disk Optimization',
     fps: 'Windows Gaming Tweaks',
     winfix: 'Windows System Repair',
-    performance: 'Performance Boost',
     internet: 'DNS Optimization',
-    cleanup: 'Clean & Clear',
+    cleanup: 'Temporary File Cleanup',
+    deep: 'Deep Optimisation',
+    restore: 'Create a Restore Point',
+    'restore-open': 'Open System Restore',
     security: 'Security Hardening',
     master: 'PCTG System Master',
     repair: 'System Test & Repair',
@@ -614,7 +667,10 @@ function initOptimizer() {
     card.addEventListener('click', async () => {
       if (demoMode || !activeTier || phaseRunning) return;
       card.classList.add('running');
-      await runPhase(phase, label);
+      await runMeasuredAction(label, async () => {
+        const completed = await runPhase(phase, label);
+        return completed && phase !== 'restore-open';
+      });
       card.classList.remove('running');
     });
   });
@@ -627,7 +683,7 @@ function initOptimizer() {
       btn.disabled = true;
       btn.style.opacity = '0.5';
       try {
-        await runPhase(phase, label);
+        await runMeasuredAction(label, () => runPhase(phase, label));
       } catch (err) {
         log('✖ ' + label + ': ' + (err.message || err));
       }
@@ -635,52 +691,9 @@ function initOptimizer() {
       btn.style.opacity = '1';
     });
   });
-  // Start One-Click Optimisation / Tune Up Windows (runs the configurable core phases)
-  const TUNEUP_STEPS = [
-    { key: 'cleanup', label: 'Phase 1 \u2014 Clean & Clear' },
-    { key: 'performance', label: 'Phase 2 \u2014 Performance Boost' },
-    { key: 'final', label: 'Phase 3 \u2014 Final Sweep' }
-  ];
-  async function runTuneUp() {
-    if (demoMode || !activeTier || tuneUpRunning || phaseRunning) return;
-    tuneUpRunning = true;
-    try {
-    const settings = getTuneUpSettings();
-    for (const step of TUNEUP_STEPS) {
-      if (settings[step.key] === false) {
-        log('○ ' + step.label + ' skipped (disabled in Settings).');
-        continue;
-      }
-      if (!await runPhase(step.key, step.label)) break;
-    }
-    } finally { tuneUpRunning = false; }
-  }
-  const btnStart = document.getElementById('start-optimize');
-  if (btnStart) {
-    btnStart.onclick = async () => {
-      btnStart.disabled = true;
-      btnStart.textContent = 'Optimizing...';
-      try {
-        await runTuneUp();
-      } finally {
-        btnStart.disabled = false;
-        btnStart.textContent = 'Start One-Click Optimisation';
-      }
-    };
-  }
-  const btnTuneUp = document.getElementById('btn-tuneup');
-  if (btnTuneUp) {
-    btnTuneUp.onclick = async () => {
-      btnTuneUp.disabled = true;
-      const original = btnTuneUp.textContent;
-      btnTuneUp.textContent = 'Tuning Up...';
-      try {
-        await runTuneUp();
-      } finally {
-        btnTuneUp.disabled = false;
-        btnTuneUp.textContent = original;
-      }
-    };
+  for (const id of ['start-optimize', 'btn-tuneup']) {
+    document.getElementById(id).onclick = () =>
+      runMeasuredAction(phaseMap.cleanup, () => runPhase('cleanup', phaseMap.cleanup));
   }
   // Gaming Mode - safe, reversible tweaks only (R&D finding 1d9e37ba97).
   // The result panel shows what was done, what was deliberately NOT done, and what
@@ -693,28 +706,31 @@ function initOptimizer() {
       btnGamingMode.disabled = true;
       const original = btnGamingMode.textContent;
       btnGamingMode.textContent = 'Running Gaming Mode...';
-      log('Gaming Mode (safe tweaks only)');
       try {
-        const disableStartup = !!document.getElementById('gaming-disable-startup')?.checked;
-        const result = await window.pctg.runGamingMode({ disableStartup });
-        const lines = [];
-        (result.performed || []).forEach(l => lines.push('✓ ' + l));
-        (result.skipped || []).forEach(l => lines.push('– ' + l));
-        (result.notChecked || []).forEach(l => lines.push('? Could not check: ' + l));
-        if (result.startup && result.startup.available) {
-          lines.push(`Startup entries read: ${result.startup.considered} found, ${result.startup.alreadyDisabled} already off.`);
-        }
-        lines.push('');
-        lines.push(result.disclaimer || '');
-        if (result.restorePointSuggested) {
-          lines.push('Recommended: create a restore point from the feature grid before playing.');
-        }
-        if (gamingResult) {
-          gamingResult.textContent = lines.join('\n');
-          gamingResult.style.display = 'block';
-        }
-        lines.filter(Boolean).forEach(l => log('  ' + l));
-        trackPhase('Gaming Mode');
+        await runMeasuredAction('Gaming Mode', async () => {
+          log('Gaming Mode (safe tweaks only)');
+          const disableStartup = !!document.getElementById('gaming-disable-startup')?.checked;
+          const result = await window.pctg.runGamingMode({ disableStartup });
+          const lines = [];
+          (result.performed || []).forEach(l => lines.push('✓ ' + l));
+          (result.skipped || []).forEach(l => lines.push('– ' + l));
+          (result.notChecked || []).forEach(l => lines.push('? Could not check: ' + l));
+          if (result.startup && result.startup.available) {
+            lines.push(`Startup entries read: ${result.startup.considered} found, ${result.startup.alreadyDisabled} already off.`);
+          }
+          lines.push('');
+          lines.push(result.disclaimer || '');
+          if (result.restorePointSuggested) {
+            lines.push('You can create a restore point under Common System Fixes if your licence includes it.');
+          }
+          if (gamingResult) {
+            gamingResult.textContent = lines.join('\n');
+            gamingResult.style.display = 'block';
+          }
+          lines.filter(Boolean).forEach(l => log('  ' + l));
+          trackPhase('Gaming Mode');
+          return result.startup?.disabled?.length > 0;
+        });
       } catch (e) {
         if (gamingResult) {
           gamingResult.textContent = 'Gaming Mode could not run: ' + (e?.message || e);
@@ -739,11 +755,14 @@ function initOptimizer() {
           cpu: document.getElementById('stat-cpu-info').textContent || '\u2014',
           ram: document.getElementById('stat-ram-info').textContent || '\u2014',
           gpu: document.getElementById('stat-gpu-info').textContent || '\u2014',
-          phases: logEl.textContent.split('\n').filter(l => l),
-          recommendations: ['Run Clean & Clear weekly', 'Enable Gaming Mode for FPS', 'Keep SmartScreen enabled']
+          hardware: measurement?.hardware ? hardwareRows(measurement.hardware) : [],
+          benchmark: measurementRows(measurement),
+          benchmarkLabel: measurement?.latestLabel,
+          phases: logEl.textContent.split('\n').filter(line => line.startsWith('✔')),
+          recommendations: []
         };
-        await window.pctg.exportPdf(reportData);
-        log('✔ PDF exported.');
+        const exported = await window.pctg.exportPdf(reportData);
+        if (exported?.saved) log('PDF report saved.');
       } catch (e) {
         log(`✖ Export error: ${e.message || e}`);
       }
@@ -774,48 +793,27 @@ function setupToggleSwitches() {
   });
 }
 
-// ======== One-Click Optimisation Settings ========
-const TUNEUP_SETTINGS_KEY = 'pctg_tuneup_settings';
-const TUNEUP_DEFAULTS = { cleanup: true, performance: true, final: true };
-
-function getTuneUpSettings() {
-  try {
-    return Object.assign({}, TUNEUP_DEFAULTS, JSON.parse(localStorage.getItem(TUNEUP_SETTINGS_KEY) || '{}'));
-  } catch {
-    return Object.assign({}, TUNEUP_DEFAULTS);
-  }
-}
-
-function setupTuneUpSettings() {
-  const panel = document.getElementById('settings-panel');
-  const btn = document.getElementById('btn-settings');
-  if (btn && panel) {
-    const isOpen = () => panel.style.display === 'block';
-    btn.onclick = () => { window.pctgNavigate('settings'); };
-
-  }
-  const checkboxes = document.querySelectorAll('[data-tuneup-step]');
-  if (!checkboxes.length) return;
-  const apply = (settings) => {
-    checkboxes.forEach(cb => { cb.checked = settings[cb.dataset.tuneupStep] !== false; });
+function setupGameSettings() {
+  const profiles = {
+    fortnite: 'Open Fortnite’s Video settings and try Performance rendering mode if you want higher frame rates. Apply the setting and restart Fortnite.',
+    minecraft: 'In Java Edition’s Video Settings, reduce Render Distance and Simulation Distance one step at a time. Test the same world and location after each change.',
+    other: 'Start with the game’s built-in graphics preset. Test the same scene after changing resolution or graphics quality.'
   };
-  apply(getTuneUpSettings());
-  checkboxes.forEach(cb => {
-    cb.addEventListener('change', () => {
-      const settings = getTuneUpSettings();
-      settings[cb.dataset.tuneupStep] = cb.checked;
-      localStorage.setItem(TUNEUP_SETTINGS_KEY, JSON.stringify(settings));
-    });
-  });
-  const reset = document.getElementById('settings-reset');
-  if (reset) {
-    reset.onclick = () => {
-      localStorage.removeItem(TUNEUP_SETTINGS_KEY);
-      apply(getTuneUpSettings());
-      const logEl = document.getElementById('log');
-      if (logEl) logEl.textContent += 'Settings reset - all phases enabled.\n';
-    };
-  }
+  const select = document.getElementById('game-profile');
+  const advice = document.getElementById('game-settings-advice');
+  const status = document.getElementById('game-settings-status');
+  select.onchange = () => { advice.textContent = profiles[select.value]; };
+  select.onchange();
+  document.getElementById('game-open-graphics').onclick = async () => {
+    try {
+      await window.pctg.openGameGraphicsSettings();
+      status.textContent = 'After saving your settings, return here to run a comparison.';
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  document.getElementById('game-bench-after').onclick = () =>
+    runMeasuredAction(select.selectedOptions[0].textContent + ' settings', async () => true);
 }
 
 // ======== Auto-Logout ========
@@ -837,8 +835,13 @@ function logout() {
   if (inactivityTimer) clearTimeout(inactivityTimer);
   inactivityTimer = null;
   activeTier = null;
-  const badge = document.getElementById("tier-badge");
-  if (badge) badge.textContent = "";
+  measurement = null;
+  document.getElementById('measurement-panel').hidden = true;
+  document.getElementById('measurement-live').hidden = true;
+  document.getElementById('auto-optimise').hidden = true;
+  const badge = document.getElementById('tier-badge');
+  if (badge) badge.textContent = '';
+  renderUpdateStatus();
 }
 
 document.addEventListener('mousemove', resetInactivityTimer);
@@ -857,6 +860,7 @@ function showTierBadge() {
 
 // ======== Dashboard Stats ========
 async function refreshStats() {
+  if (measurementBusy) return;
   try {
     const stats = await window.pctg.getStats();
     document.getElementById("stat-cpu").textContent = stats.cpu.usage + "%";
@@ -870,8 +874,7 @@ async function refreshStats() {
     const hours = Math.floor((stats.os.uptime % 86400) / 3600);
     document.getElementById("stat-uptime").textContent = days + "d " + hours + "h";
     if (stats.gpu) {
-      document.getElementById("stat-gpu-pct").textContent = stats.gpu.usage + "%";
-      document.getElementById("bar-gpu").style.width = Math.min(stats.gpu.usage, 100) + "%";
+
       document.getElementById("stat-gpu-info").textContent = stats.gpu.model;
     }
     if (stats.disk) {
@@ -1031,332 +1034,355 @@ async function changeStartupItems(ids, enabled) {
   return { changed, failures };
 }
 
-function hardwareFingerprint(specs) {
-  return JSON.stringify({
-    cpu: specs.cpu.model,
-    cores: specs.cpu.cores,
-    ramGB: specs.ram.totalGB,
-    gpu: specs.gpu.model,
-    os: specs.os.release
+const BENCH_DURATION = 6000;
+let measurement = null;
+let measurementBusy = false;
+let automaticPlan = [];
+
+function configureAutomaticPlan(phases) {
+  const steps = [
+    { phase: 'cleanup', label: 'Temporary File Cleanup', regular: true },
+    { phase: 'disk', label: 'Windows drive free-space check' },
+    { phase: 'registry', label: 'Desktop registry review' },
+    { phase: 'deep', label: 'Startup command review' },
+    { phase: 'fps', label: 'Gaming settings check' },
+    { phase: 'internet', label: 'Network adapter check and DNS cache refresh' },
+    { phase: 'security', label: 'Defender and firewall status check' },
+    { phase: phases.includes('repair') ? 'repair' : 'winfix', label: 'Windows file and component verification' },
+    { phase: 'duplicates', label: 'Duplicate File Scan', regular: true },
+    { phase: 'contextmenu', label: 'Context Menu Review', regular: true }
+  ];
+  automaticPlan = steps.filter(step => phases.includes(step.phase));
+  document.getElementById('auto-optimise').hidden = automaticPlan.length === 0;
+  document.getElementById('auto-plan').textContent =
+    automaticPlan.map(step => step.label).join(' → ');
+  setMeasurementBusy(measurementBusy);
+}
+
+function setMeasurementBusy(busy) {
+  measurementBusy = busy;
+  document.getElementById('auto-optimize-all').disabled = busy || !measurement?.baseline || !automaticPlan.length;
+}
+
+function setMeasurementStatus(message, retry = false) {
+  document.getElementById('measurement-status').textContent = message;
+  document.getElementById('measurement-retry').hidden = !retry;
+  const log = document.getElementById('log');
+  log.textContent += message + '\n';
+  log.scrollTop = log.scrollHeight;
+}
+
+function hardwareRows(specs) {
+  const adapters = specs.gpu.adapters?.length ? specs.gpu.adapters : [specs.gpu.model];
+  const drives = specs.storage.map(drive => drive.sizeGB
+    ? `${drive.model} (${drive.sizeGB} GB)` : drive.model);
+  return [
+    ['Processor', `${specs.cpu.model} (${specs.cpu.cores} logical cores)`],
+    ['Memory', `${specs.ram.totalGB} GB RAM`],
+    ['Graphics', adapters.join(', ')],
+    ['Motherboard', specs.motherboard],
+    ['Storage', drives.join(', ')],
+    ['Windows', specs.os.build || specs.os.release]
+  ];
+}
+
+function showHardware(specs) {
+  const list = document.getElementById('measurement-hardware');
+  list.replaceChildren();
+  for (const [label, value] of hardwareRows(specs)) {
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value || 'Unavailable';
+    list.append(term, description);
+  }
+}
+
+const formatGiB = bytes => `${(bytes / 1073741824).toFixed(2)} GiB`;
+const measurementMetrics = [
+  ['Canvas rendering', sample => sample.fps.avg, value => `${value} FPS`],
+  ['Web response', sample => sample.net.avg, value => `${value} ms`, true],
+  ['Available memory', sample => sample.snapshot.freeMemory, formatGiB],
+  ['Free space on Windows drive', sample => sample.snapshot.diskFree, formatGiB]
+];
+
+function measurementRows(session) {
+  const baseline = session?.baseline;
+  const latest = session?.latest;
+  if (!baseline) return [];
+  return measurementMetrics.map(([label, read, format, lowerIsBetter]) => {
+    const before = read(baseline);
+    const after = latest ? read(latest) : null;
+    const comparable = Number.isFinite(before) && before > 0 && Number.isFinite(after);
+    const rate = comparable ? Math.round((after - before) * (lowerIsBetter ? -100 : 100) / before) : null;
+    return [
+      label,
+      Number.isFinite(before) ? format(before) : 'Unavailable',
+      Number.isFinite(after) ? format(after) : latest ? 'Unavailable' : 'Pending',
+      rate === null ? '—' : `${rate > 0 ? '+' : ''}${rate}%`
+    ];
   });
 }
 
-function renderProBenchmarkComparison() {
-  const box = document.getElementById('pro-benchmark-comparison');
-  if (!box || !benchBefore || !benchAfter) return;
-  const improvement = calcImprovement(benchBefore, benchAfter);
-  if (!improvement) return;
-  box.replaceChildren();
-  const title = document.createElement('strong');
-  title.textContent = 'Before and after comparison';
-  box.appendChild(title);
-  const rows = [
-    ['Average FPS', `${benchBefore.fps.avg} → ${benchAfter.fps.avg} (${improvement.fps >= 0 ? '+' : ''}${improvement.fps}%)`],
-    ['Network response', `${benchBefore.net.avg} ms → ${benchAfter.net.avg} ms (${improvement.net >= 0 ? '+' : ''}${improvement.net}%)`]
-  ];
-  for (const [label, value] of rows) {
-    const row = document.createElement('div');
-    row.className = 'result-row';
-    const name = document.createElement('span');
+function renderMeasurement() {
+  const table = document.getElementById('measurement-results');
+  const body = table.querySelector('tbody');
+  const rows = measurementRows(measurement);
+  table.hidden = rows.length === 0;
+  body.replaceChildren();
+  for (const [label, ...values] of rows) {
+    const row = document.createElement('tr');
+    const name = document.createElement('th');
+    name.scope = 'row';
     name.textContent = label;
-    const result = document.createElement('span');
-    result.className = 'result-val';
-    result.textContent = value;
-    row.append(name, result);
-    box.appendChild(row);
+    row.appendChild(name);
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.appendChild(cell);
+    }
+    body.appendChild(row);
   }
-  const note = document.createElement('p');
-  note.textContent = 'These are the app’s repeatable canvas-rendering and network-response tests, not an in-game FPS guarantee.';
-  box.appendChild(note);
 }
 
-async function startProLaunchFlow() {
-  const status = document.getElementById('pro-first-run-status');
-  const summary = document.getElementById('pro-system-summary');
-  const applyButton = document.getElementById('pro-apply-recommendations');
-  const skipButton = document.getElementById('pro-skip-recommendations');
-  const retryButton = document.getElementById('pro-retry-scan');
-  if (!status || !applyButton || !skipButton) return;
-  applyButton.disabled = true;
-  skipButton.disabled = true;
-  if (retryButton) retryButton.style.display = 'none';
-  status.textContent = 'Scanning this computer before the baseline benchmark...';
+async function collectMeasurement() {
+  const fps = await runFpsBenchmark();
+  const net = await runNetworkBenchmark();
+  const snapshot = await window.pctg.getBenchmarkSnapshot();
+  return { fps, net, snapshot };
+}
 
+async function startBaseline() {
+  if (!activeTier || demoMode || !measurement || measurementBusy) return false;
+  const session = measurement;
+  setMeasurementBusy(true);
   try {
-    const analysis = await window.pctg.analyzeSystem({ refresh: true });
-    if (!analysis || !analysis.specs || !analysis.specs.cpu || !analysis.specs.ram || !analysis.specs.gpu) {
-      throw new Error('The system scan returned incomplete hardware information.');
-    }
-    const specs = analysis.specs;
-    const stats = await window.pctg.getStats();
-    const [apps, tuningTools] = await Promise.all([
-      refreshStartupApps(),
-      window.pctg.getHardwareTuningTools()
-    ]);
-    renderHardwareTuningTools(tuningTools);
-    const fingerprint = hardwareFingerprint(specs);
-    if (localStorage.getItem('pctg_bench_hardware') !== fingerprint) {
-      if (benchBefore || benchAfter) {
-        localStorage.removeItem('pctg_bench_before');
-        localStorage.removeItem('pctg_bench_after');
-        benchBefore = null;
-        benchAfter = null;
-        const log = document.getElementById('log');
-        if (log) log.textContent += '\nHardware changed or the prior benchmark hardware was unknown; starting a new comparison pair.\n';
-      }
-      localStorage.setItem('pctg_bench_hardware', fingerprint);
-    }
-
-    if (summary) {
-      summary.textContent = `${specs.cpu.model} (${specs.cpu.cores} logical cores) · ${specs.ram.totalGB} GB RAM · ${specs.gpu.model} · Windows ${specs.os.release}. Current memory use: ${stats.memory.percent}%.`;
-    }
-    const recommendation = document.getElementById('pro-startup-recommendations');
-    if (recommendation) {
-      recommendation.textContent = specs.ram.totalGB <= 16 || stats.memory.percent >= 80
-        ? 'Recommendation: review startup apps because this system has limited memory headroom. Select only apps you recognise and do not need at sign-in; nothing is preselected or changed automatically.'
-        : 'Review startup apps below if you want to reduce sign-in/background activity. Hardware and current memory use are shown above; nothing is preselected or changed automatically.';
-      recommendation.className = 'pro-recommendation-note';
-    }
-
-    if (!benchBefore) {
-      status.textContent = 'System scan complete. Running the initial baseline benchmark...';
-      const saved = await runAllBenchmarks('Initial Baseline Benchmark (Before)', 'before');
-      if (!saved) throw new Error('The initial benchmark did not complete. Retry the system scan to try again.');
-    }
-
-    if (benchAfter) {
-      status.textContent = 'This computer already has a completed before-and-after run. Run a new comparison only after resetting the benchmark pair.';
-      renderProBenchmarkComparison();
-      return;
-    }
-    if (!apps.some(item => item.enabled && item.manageable)) {
-      status.textContent = 'System scan and baseline are complete. No supported, enabled startup items are available to change; run the final benchmark to compare without changes.';
-    } else {
-      status.textContent = 'System scan and baseline are complete. Select any startup apps you want to disable, or skip changes. Your selection is applied only after you press the button.';
-    }
-    applyButton.disabled = false;
-    skipButton.disabled = false;
+    setMeasurementStatus('Scanning your hardware…');
+    const specs = await window.pctg.scanLicensedSystem();
+    if (measurement !== session) return false;
+    session.hardware = specs;
+    showHardware(specs);
+    setMeasurementStatus('Running the baseline benchmark. Keep Optimizer Pro visible until it finishes.');
+    const sample = await collectMeasurement();
+    if (measurement !== session) return false;
+    session.baseline = sample;
+    session.latest = null;
+    session.latestLabel = null;
+    session.pending = null;
+    renderMeasurement();
+    setMeasurementStatus('Baseline complete. Choose a tool to run the follow-up benchmark automatically when it finishes.');
+    return true;
   } catch (error) {
-    status.textContent = `Pro setup could not complete: ${error.message || error}`;
-    if (retryButton) retryButton.style.display = 'inline-block';
+    if (measurement === session) setMeasurementStatus(`Baseline could not finish. ${error.message}`, true);
+    return false;
+  } finally {
+    setMeasurementBusy(false);
   }
 }
 
-async function finishProBenchmark(label) {
+async function measureAfter(session) {
+  const label = session.pending;
+  setMeasurementStatus(`Running the follow-up benchmark after ${label}. Keep Optimizer Pro visible.`);
+  try {
+    const sample = await collectMeasurement();
+    if (measurement !== session) return;
+    session.latest = sample;
+    session.latestLabel = label;
+    session.pending = null;
+    renderMeasurement();
+    setMeasurementStatus(`Comparison with this launch’s baseline after ${label}.`);
+    window.pctgNavigate?.('performance');
+  } catch (error) {
+    if (measurement === session) {
+      setMeasurementStatus(`Follow-up benchmark could not finish. ${error.message} Retry to measure again without rerunning the tool.`, true);
+    }
+  }
+}
+
+async function runMeasuredAction(label, action) {
+  if (demoMode || !activeTier || !measurement || measurementBusy) return false;
+  if (!measurement.baseline) {
+    setMeasurementStatus('Complete the baseline benchmark before running a tool.', true);
+    return false;
+  }
+  const session = measurement;
+  setMeasurementBusy(true);
+  try {
+    if (!await action() || measurement !== session) return false;
+    session.pending = label;
+    session.latest = null;
+    session.latestLabel = null;
+    renderMeasurement();
+    await measureAfter(session);
+    return true;
+  } finally {
+    setMeasurementBusy(false);
+  }
+}
+
+async function retryMeasurement() {
+  if (measurementBusy || !activeTier || demoMode || !measurement) return;
+  if (!measurement.pending) return startBaseline();
+  setMeasurementBusy(true);
+  try {
+    await measureAfter(measurement);
+  } finally {
+    setMeasurementBusy(false);
+  }
+}
+
+async function loadProStartupTools() {
   const status = document.getElementById('pro-first-run-status');
-  const applyButton = document.getElementById('pro-apply-recommendations');
-  const skipButton = document.getElementById('pro-skip-recommendations');
-  applyButton.disabled = true;
-  skipButton.disabled = true;
-  status.textContent = 'Running the final benchmark...';
-  const saved = await runAllBenchmarks(label, 'after');
-  if (saved) {
-    status.textContent = 'Final benchmark complete. The before-and-after results are shown below.';
-    renderProBenchmarkComparison();
-  } else {
-    status.textContent = 'The final benchmark failed. Your baseline is preserved; check the log and retry the benchmark.';
-    applyButton.disabled = false;
-    skipButton.disabled = false;
-  }
+  status.textContent = 'Loading startup items and hardware tools…';
+  const results = await Promise.allSettled([refreshStartupApps(), window.pctg.getHardwareTuningTools()]);
+  if (activeTier !== 'pro') return;
+  const [apps, tools] = results;
+  if (tools.status === 'fulfilled') renderHardwareTuningTools(tools.value);
+  status.textContent = apps.status === 'fulfilled'
+    ? 'Review the startup apps below. Select apps to change, then use the Startup Apps manager to apply your selection.'
+    : 'Startup apps could not be read. Use Refresh in the Startup Apps manager to try again.';
 }
-
-// ======== Benchmark ========
-const BENCH_DURATION = 6000;
-let benchBefore = JSON.parse(localStorage.getItem('pctg_bench_before') || 'null');
-let benchAfter = JSON.parse(localStorage.getItem('pctg_bench_after') || 'null');
 
 function initBenchmarks() {
-  document.getElementById('btn-bench-full').onclick = () => runAllBenchmarks('Full Benchmark (FPS + Network)');
+  document.getElementById('measurement-retry').onclick = retryMeasurement;
   document.getElementById('startup-refresh').onclick = () => refreshStartupApps().catch(() => {});
-  document.getElementById('startup-disable-selected').onclick = async () => {
-    const status = document.getElementById('startup-manager-status');
-    const ids = selectedStartupItems(true);
-    if (!ids.length) { status.textContent = 'Select one or more enabled startup items first.'; return; }
-    status.textContent = 'Disabling selected startup items...';
-    try {
-      const result = await changeStartupItems(ids, false);
-      status.textContent = `${result.changed} item${result.changed === 1 ? '' : 's'} disabled.${result.failures.length ? ` Issues: ${result.failures.join('; ')}` : ''}`;
-    } catch (error) {
-      status.textContent = `Could not apply startup changes: ${error.message || error}`;
-    }
-  };
-  document.getElementById('startup-restore-selected').onclick = async () => {
-    const status = document.getElementById('startup-manager-status');
-    const ids = selectedStartupItems(false);
-    if (!ids.length) { status.textContent = 'Select one or more disabled items first.'; return; }
-    status.textContent = 'Restoring selected startup items...';
-    try {
-      const result = await changeStartupItems(ids, true);
-      status.textContent = `${result.changed} item${result.changed === 1 ? '' : 's'} restored.${result.failures.length ? ` Issues: ${result.failures.join('; ')}` : ''}`;
-    } catch (error) {
-      status.textContent = `Could not restore startup items: ${error.message || error}`;
-    }
-  };
-  document.getElementById('pro-apply-recommendations').onclick = async () => {
-    const ids = selectedStartupItems(true);
-    if (!ids.length) {
-      document.getElementById('pro-first-run-status').textContent = 'Select at least one enabled startup item, or choose “Skip changes & run final benchmark”.';
-      return;
-    }
-    const status = document.getElementById('pro-first-run-status');
-    status.textContent = 'Applying only the startup items you selected...';
-    const result = await changeStartupItems(ids, false);
-    if (result.failures.length) {
-      status.textContent = `${result.changed} item${result.changed === 1 ? '' : 's'} disabled. Some selected changes failed: ${result.failures.join('; ')}. Running the final benchmark for the changes that succeeded.`;
-    }
-    await finishProBenchmark('Final Benchmark (After Selected Startup Changes)');
-  };
-  document.getElementById('pro-skip-recommendations').onclick = () => finishProBenchmark('Final Benchmark (After Skipping Changes)');
-  document.getElementById('pro-retry-scan').onclick = () => startProLaunchFlow();
-  document.getElementById('btn-bench-fps').onclick = async () => {
-    const logEl = document.getElementById('log');
-    if (logEl) logEl.textContent += '\nRunning FPS Benchmark...\n';
-    const fps = await runFpsBenchmark();
-    if (logEl) logEl.textContent += '  FPS: ' + fps.avg + '\n';
-    const box = document.getElementById('bench-results-box');
-    if (box) { box.style.display = 'block'; box.innerHTML = '<h4 style="color:#FF3333;margin:0 0 8px">FPS Result</h4><div class="result-row"><span>Average FPS</span><span class="result-val">' + fps.avg + '</span></div>'; }
-  };
-  document.getElementById('btn-bench-net').onclick = async () => {
-    const logEl = document.getElementById('log');
-    if (logEl) logEl.textContent += '\nRunning Network Benchmark...\n';
-    const net = await runNetworkBenchmark();
-    if (logEl) logEl.textContent += '  Network: ' + net.avg + 'ms\n';
-    const box = document.getElementById('bench-results-box');
-    if (box) { box.style.display = 'block'; box.innerHTML = '<h4 style="color:#FF3333;margin:0 0 8px">Network Result</h4><div class="result-row"><span>Avg Response</span><span class="result-val">' + net.avg + 'ms</span></div>'; }
-  };
+  for (const [button, enabled] of [['startup-disable-selected', false], ['startup-restore-selected', true]]) {
+    document.getElementById(button).onclick = () => {
+      const label = enabled ? 'restoring startup apps' : 'disabling startup apps';
+      return runMeasuredAction(label, async () => {
+        const status = document.getElementById('startup-manager-status');
+        const ids = selectedStartupItems(!enabled);
+        if (!ids.length) {
+          status.textContent = `Select one or more ${enabled ? 'disabled' : 'enabled'} startup apps first.`;
+          return false;
+        }
+        status.textContent = `Working on ${label}…`;
+        const { changed, failures } = await changeStartupItems(ids, enabled);
+        status.textContent = `${changed} startup item(s) ${enabled ? 'restored' : 'disabled'}.${failures.length ? ' Issues: ' + failures.join(', ') : ''}`;
+        return changed > 0;
+      });
+    };
+  }
+  for (const [button, runCanvas, runNetwork] of [
+    ['btn-bench-full', true, true], ['btn-bench-fps', true, false], ['btn-bench-net', false, true]
+  ]) {
+    document.getElementById(button).onclick = async () => {
+      if (!activeTier || demoMode || measurementBusy) return;
+      const box = document.getElementById('bench-results-box');
+      setMeasurementBusy(true);
+      box.style.display = 'block';
+      box.textContent = 'Running a standalone benchmark…';
+      try {
+        const results = [];
+        if (runCanvas) {
+          const fps = await runFpsBenchmark();
+          results.push(`Canvas rendering ${fps.avg} FPS`);
+        }
+        if (runNetwork) {
+          const net = await runNetworkBenchmark();
+          results.push(Number.isFinite(net.avg) ? `Web response ${net.avg} ms` : 'Web response unavailable');
+        }
+        box.textContent = results.join(' · ');
+      } catch (error) {
+        box.textContent = error.message;
+      } finally {
+        setMeasurementBusy(false);
+      }
+    };
+  }
 }
 
 function runFpsBenchmark() {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const canvas = document.getElementById('bench-canvas');
     const ctx = canvas.getContext('2d');
-    let frames = 0, minFps = Infinity, maxFps = 0, lastTime = performance.now(), running = true;
-    const startTime = performance.now();
-    function draw() {
-      if (!running) return;
-      const w = canvas.width, h = canvas.height;
+    if (!ctx) return reject(new Error('Canvas rendering is unavailable.'));
+    if (document.hidden) return reject(new Error('Open the Optimizer Pro window before retrying.'));
+    let frameId;
+    let start;
+    let frames = 0;
+    const timeout = setTimeout(() => {
+      cancelAnimationFrame(frameId);
+      reject(new Error('Canvas benchmark timed out. Keep Optimizer Pro visible and retry.'));
+    }, BENCH_DURATION + 4000);
+    function draw(now) {
+      if (document.hidden) {
+        clearTimeout(timeout);
+        reject(new Error('Optimizer Pro was hidden during the canvas benchmark.'));
+        return;
+      }
+      start ??= now;
+      const elapsed = now - start;
+      if (elapsed >= BENCH_DURATION) {
+        clearTimeout(timeout);
+        if (frames < 2) reject(new Error('Too few frames were rendered to benchmark this run.'));
+        else resolve({ avg: Math.round((frames * 1000) / elapsed) });
+        return;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = '#00ff41';
       for (let i = 0; i < 500; i++) {
-        const x = Math.random() * w, y = Math.random() * h, r = 10 + Math.random() * 30;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = 'hsl(' + (Math.random() * 360) + ', 80%, 50%)'; ctx.fill();
-        ctx.shadowBlur = 15; ctx.shadowColor = '#00ff41';
+        const x = ((i * 73) + frames) % canvas.width;
+        const y = ((i * 137) + frames) % canvas.height;
+        ctx.beginPath();
+        ctx.arc(x, y, 10 + (i % 30), 0, Math.PI * 2);
+        ctx.fillStyle = 'hsl(' + (i % 360) + ', 80%, 50%)';
+        ctx.fill();
       }
-      ctx.shadowBlur = 0;
       frames++;
-      const now = performance.now();
-      const elapsed = now - lastTime;
-      if (elapsed >= 1000) {
-        const fps = Math.round((frames * 1000) / elapsed);
-        if (fps < minFps) minFps = fps; if (fps > maxFps) maxFps = fps;
-        frames = 0; lastTime = now;
-      }
-      if (now - startTime < BENCH_DURATION) requestAnimationFrame(draw);
-      else { running = false; resolve({ avg: maxFps > 0 ? Math.round((minFps + maxFps) / 2) : 0, min: minFps === Infinity ? 0 : minFps, max: maxFps }); }
+      frameId = requestAnimationFrame(draw);
     }
-    draw();
+    frameId = requestAnimationFrame(draw);
   });
 }
 
-function runNetworkBenchmark() {
-  return new Promise((resolve) => {
-    const urls = ['https://www.google.com', 'https://www.cloudflare.com', 'https://www.github.com'];
-    let completed = 0, totalTime = 0, errors = 0;
-    urls.forEach(url => {
-      const start = performance.now();
-      fetch(url, { mode: 'no-cors', cache: 'no-store' }).then(() => {
-        totalTime += performance.now() - start;
-      }).catch(() => { errors++; }).finally(() => {
-        completed++;
-        if (completed === urls.length) {
-          const avg = urls.length - errors > 0 ? Math.round(totalTime / (urls.length - errors)) : 9999;
-          resolve({ avg, errors });
-        }
+async function runNetworkBenchmark() {
+  const urls = ['https://www.google.com', 'https://www.cloudflare.com', 'https://github.com'];
+  const timings = await Promise.all(urls.map(async url => {
+    const start = performance.now();
+    try {
+      await fetch(url, {
+        mode: 'no-cors',
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(5000)
       });
-    });
-    setTimeout(() => resolve({ avg: 9999, errors: urls.length }), 10000);
-  });
-}
-
-async function showBenchResults(fps, net) {
-  const box = document.getElementById('bench-results-box');
-  if (!box) return;
-  box.style.display = 'block';
-  box.innerHTML = '<h4 style="color:#FF3333;margin:0 0 8px">Benchmark Results</h4>'
-    + '<div class="result-row"><span>Average FPS</span><span class="result-val">' + fps.avg + '</span></div>'
-    + '<div class="result-row"><span>Min / Max FPS</span><span class="result-val">' + fps.min + ' / ' + fps.max + '</span></div>'
-    + '<div class="result-row"><span>Network Response</span><span class="result-val">' + net.avg + 'ms</span></div>';
-}
-
-function calcImprovement(before, after) {
-  if (!before || !after) return null;
-  const fpsImp = before.fps && after.fps && before.fps.avg > 0 ? Math.round(((after.fps.avg - before.fps.avg) / before.fps.avg) * 100) : 0;
-  const netImp = before.net && after.net && before.net.avg > 0 ? Math.round(((before.net.avg - after.net.avg) / before.net.avg) * 100) : 0;
-  return { fps: fpsImp, net: netImp, overall: Math.round((fpsImp + Math.max(netImp, 0)) / 2) };
-}
-
-async function runAllBenchmarks(label, mode) {
-  const logEl = document.getElementById('log');
-  if (!logEl) return false;
-  logEl.textContent += '\nRunning ' + label + '...\n';
-  try {
-    const fps = await runFpsBenchmark();
-    logEl.textContent += '  FPS: ' + fps.avg + ' (min ' + fps.min + ', max ' + fps.max + ')\n';
-    const net = await runNetworkBenchmark();
-    logEl.textContent += '  Network: ' + net.avg + 'ms\n';
-    const result = { fps, net, time: Date.now() };
-    if (mode === 'after' && !benchBefore) throw new Error('Cannot save an after benchmark without a baseline.');
-    if (mode === 'before' || (!benchBefore && mode !== 'after')) {
-      benchBefore = result;
-      localStorage.setItem('pctg_bench_before', JSON.stringify(benchBefore));
-      if (mode === 'before') {
-        benchAfter = null;
-        localStorage.removeItem('pctg_bench_after');
-      }
-      logEl.textContent += 'Baseline saved.\n';
-    } else {
-      benchAfter = result;
-      localStorage.setItem('pctg_bench_after', JSON.stringify(benchAfter));
-      logEl.textContent += 'After benchmark saved.\n';
-      showBenchResults(fps, net);
-      refreshReport();
-      renderProBenchmarkComparison();
+      return performance.now() - start;
+    } catch {
+      return null;
     }
-    return true;
-  } catch (e) {
-    logEl.textContent += 'Benchmark error: ' + (e.message || e) + '\n';
-    return false;
-  }
+  }));
+  const comparable = timings.every(Number.isFinite);
+  const avg = comparable ? Math.round(timings.reduce((sum, ms) => sum + ms, 0) / timings.length) : null;
+  return { avg };
 }
 
 // ======== Report ========
 function refreshReport() {
-  const phases = JSON.parse(localStorage.getItem('pctg_completed_phases') || '[]');
+  const legacyPlaceholders = ['Phase 1 — Clean & Clear', 'Clean & Clear', 'Phase 2 — Performance Boost', 'Performance Boost', 'Phase 3 — Final Sweep', 'Final Sweep'];
+  const phases = JSON.parse(localStorage.getItem('pctg_completed_phases') || '[]')
+    .filter(phase => !legacyPlaceholders.includes(phase));
   const list = document.getElementById('report-phases-list');
   if (list) {
-    if (phases.length === 0) {
-      list.innerHTML = '<div style="color:#888">None yet. Run optimizations from the dashboard.</div>';
-    } else {
-      list.innerHTML = phases.map(p => '<div>  ' + p + '</div>').join('');
+    list.replaceChildren();
+    for (const phase of phases.length ? phases : ['None yet. Run a tool to record it here.']) {
+      const row = document.createElement('div');
+      row.textContent = phase;
+      list.appendChild(row);
     }
-  }
-  const bb = JSON.parse(localStorage.getItem('pctg_bench_before') || 'null');
-  const ba = JSON.parse(localStorage.getItem('pctg_bench_after') || 'null');
-  if (bb && ba && phases.length > 0) {
-    const imp = calcImprovement(bb, ba);
-    if (imp) {
-      document.getElementById('report-fps').textContent = (imp.fps >= 0 ? '+' : '') + imp.fps + '%';
-      document.getElementById('report-net').textContent = (imp.net >= 0 ? '+' : '') + imp.net + '%';
-      document.getElementById('report-overall').textContent = (imp.overall >= 0 ? '+' : '') + imp.overall + '%';
-    }
-  } else {
-    document.getElementById('report-fps').textContent = '-';
-    document.getElementById('report-net').textContent = '-';
-    document.getElementById('report-overall').textContent = '-';
   }
   if (!document.getElementById('report-disk').textContent || document.getElementById('report-disk').textContent === '--') document.getElementById('report-disk').textContent = 'Not measured yet';
   const log = document.getElementById('log');
   const changes = log ? log.textContent.split('\n').filter(l => l.includes('\u2714') || l.includes('>') || l.includes('complete')).slice(-20) : [];
-  document.getElementById('report-changelog').innerHTML = changes.map(c => '<div>  ' + c.trim() + '</div>').join('') || '<div>No changes recorded yet.</div>';
+  const changelog = document.getElementById('report-changelog');
+  changelog.replaceChildren();
+  for (const change of changes.length ? changes : ['No changes recorded yet.']) {
+    const row = document.createElement('div');
+    row.textContent = change.trim();
+    changelog.appendChild(row);
+  }
   const reportSection = document.getElementById('report-section');
   if (reportSection) reportSection.style.display = 'block';
 }
@@ -1365,21 +1391,16 @@ function refreshReport() {
 document.addEventListener('keydown', (e) => {
   if (demoMode || !activeTier) return;
   if (e.ctrlKey && e.shiftKey && e.key === 'R') {
-    localStorage.removeItem('pctg_bench_before');
-    localStorage.removeItem('pctg_bench_after');
-    benchBefore = null; benchAfter = null;
-    refreshReport();
-    const log = document.getElementById('log');
-    if (log) log.textContent += '\nBenchmarks reset.\n';
+    startBaseline();
   }
-  if (e.ctrlKey && e.shiftKey && e.key === 'U') {
+  if (e.ctrlKey && e.shiftKey && e.key === 'U' && !measurementBusy) {
     window.location.reload();
   }
 });
 
 // ======== Init ========
 setupToggleSwitches();
-setupTuneUpSettings();
+setupGameSettings();
 
 if (typeof THREE !== 'undefined') {
   initIntro();
@@ -1394,5 +1415,3 @@ if (typeof THREE !== 'undefined') {
     setInterval(refreshStats, 2000);
   });
 }
-
-if (benchBefore && benchAfter) refreshReport();

@@ -1,5 +1,5 @@
 const os = require('os');
-const { execSync } = require('child_process');
+const { execSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -17,36 +17,29 @@ function getDetailedSpecs() {
     storage: []
   };
 
+  if (process.platform !== 'win32') return specs;
   try {
-    const gpuInfo = execSync(
-      'powershell -Command "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json"',
-      { encoding: 'utf-8', timeout: 8000 }
-    );
-    const gpus = JSON.parse(gpuInfo.trim());
-    const gpuList = Array.isArray(gpus) ? gpus : [gpus];
+    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const query = `
+      [Console]::OutputEncoding = [Text.Encoding]::UTF8
+      @{
+        graphics = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object Name, AdapterRAM)
+        motherboard = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1 Manufacturer, Product
+        storage = @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue | Select-Object Model, Size, MediaType)
+      } | ConvertTo-Json -Compress -Depth 4
+    `;
+    const result = JSON.parse(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', query], {
+      encoding: 'utf-8', timeout: 10000, windowsHide: true
+    }).trim().replace(/^\uFEFF/, ''));
+    const gpuList = result.graphics.filter(adapter => adapter.Name);
     if (gpuList.length > 0) {
+      specs.gpu.adapters = gpuList.map(adapter => adapter.Name).filter(Boolean);
       specs.gpu.model = gpuList[0].Name || 'Unknown';
       specs.gpu.vram = gpuList[0].AdapterRAM ? Math.round(gpuList[0].AdapterRAM / 1073741824) + ' GB' : 'Unknown';
     }
-  } catch {}
-
-  try {
-    const mbInfo = execSync(
-      'powershell -Command "Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product | ConvertTo-Json"',
-      { encoding: 'utf-8', timeout: 5000 }
-    );
-    const mb = JSON.parse(mbInfo.trim());
-    specs.motherboard = ((mb.Manufacturer || '') + ' ' + (mb.Product || '')).trim() || 'Unknown';
-  } catch {}
-
-  try {
-    const diskInfo = execSync(
-      'powershell -Command "Get-CimInstance Win32_DiskDrive | Select-Object Model,Size,MediaType | ConvertTo-Json"',
-      { encoding: 'utf-8', timeout: 5000 }
-    );
-    const disks = JSON.parse(diskInfo.trim());
-    const diskList = Array.isArray(disks) ? disks : [disks];
-    specs.storage = diskList.map(d => ({
+    const mb = result.motherboard;
+    if (mb) specs.motherboard = [mb.Manufacturer, mb.Product].filter(Boolean).join(' ') || 'Unknown';
+    specs.storage = result.storage.map(d => ({
       model: d.Model || 'Unknown',
       sizeGB: d.Size ? Math.round(d.Size / 1073741824) : 0,
       type: d.MediaType || 'Unknown'

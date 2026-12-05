@@ -5,6 +5,7 @@ const https = require('https');
 const crypto = require('crypto');
 const os = require('os');
 const { spawn, exec } = require('child_process');
+const windowsPowerShell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 const { checkInternalUnlock, internalUnlockEnabled } = require('./lib/internalUnlock.js');
 const { IS_ADMIN, PRODUCT_NAME, VARIANT, variantPath } = require('./lib/buildVariant.js');
@@ -546,20 +547,18 @@ function ensureScriptsExtracted() {
     for (const f of fs.readdirSync(srcDir)) {
       if (f.endsWith('.ps1')) {
         const dest = path.join(scriptsDir, f);
-        if (!fs.existsSync(dest)) {
-          fs.cpSync(path.join(srcDir, f), dest);
-        }
+        fs.copyFileSync(path.join(srcDir, f), dest);
       }
     }
   }
   return scriptsDir;
 }
 
-function runPs(scriptName, label) {
+function runPs(scriptName, label, args = []) {
   return new Promise((resolve, reject) => {
     const scriptsDir = ensureScriptsExtracted();
     const scriptPath = path.join(scriptsDir, scriptName);
-    const child = spawn('powershell.exe', ['-ExecutionPolicy', 'Bypass', '-File', scriptPath]);
+    const child = spawn(windowsPowerShell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, ...args], { windowsHide: true });
     let output = '';
 
     child.stdout.on('data', (data) => {
@@ -920,14 +919,7 @@ ipcMain.handle('pctg:run-toggle', async (event, { key, enabled }) => {
 });
 
 ipcMain.handle('pctg:get-disk-space', () => {
-  try {
-    const drives = require('child_process').execSync(
-      'powershell -Command "Get-PSDrive C | Select-Object Used,Free | ConvertTo-Json"',
-      { encoding: 'utf-8', timeout: 5000 }
-    );
-    const info = JSON.parse(drives.trim());
-    return { free: info.Free, used: info.Used };
-  } catch { return { free: 0, used: 0 }; }
+  return getDiskInfo() || { free: null, used: null };
 });
 
 ipcMain.handle('pctg:get-startup-apps', () => {
@@ -1062,9 +1054,11 @@ function getInstalledTuningApps() {
   }
 }
 
+let licensedScanSpecs;
+
 ipcMain.handle('pctg:get-hardware-tuning-tools', async () => {
   if (activeTier !== 'pro') throw new Error('Hardware tuning guidance requires the Pro Gaming tier.');
-  const analysis = getCachedAnalysis() || await analyzeSystem();
+  const specs = licensedScanSpecs || getCachedAnalysis()?.specs || getDetailedSpecs();
   let installedApps = null;
   let availabilityError = null;
   try {
@@ -1072,7 +1066,7 @@ ipcMain.handle('pctg:get-hardware-tuning-tools', async () => {
   } catch (error) {
     availabilityError = error.message;
   }
-  const result = getHardwareTuningTools(analysis.specs);
+  const result = getHardwareTuningTools(specs);
   return {
     ...result,
     tools: result.tools.map(tool => ({
@@ -1127,6 +1121,33 @@ ipcMain.handle('pctg:demo-system-scan', async () => {
   };
 });
 
+ipcMain.handle('pctg:scan-licensed-system', () => {
+  requireLicensedAction('System scan');
+  licensedScanSpecs = getDetailedSpecs();
+  return licensedScanSpecs;
+});
+
+ipcMain.handle('pctg:benchmark-snapshot', async () => {
+  requireLicensedAction('Benchmark');
+  const freeMemory = os.freemem();
+  const drive = path.parse(process.env.SystemRoot || os.homedir()).root;
+  const disk = await fs.promises.statfs(drive).catch(() => null);
+  return { freeMemory, diskFree: disk ? disk.bavail * disk.bsize : null };
+});
+
+ipcMain.handle('pctg:open-game-graphics-settings', () => {
+  if (!hasAccess('fps')) throw new Error('Game settings require a licence that includes gaming tools.');
+  return shell.openExternal('ms-settings:display-advancedgraphics');
+});
+
+ipcMain.handle('pctg:run-automatic-step', (_event, phase) => {
+  const inspections = ['disk', 'registry', 'fps', 'security', 'internet', 'winfix', 'repair', 'deep'];
+  if (!hasAccess(phase) || !inspections.includes(phase)) {
+    throw new Error('This step is unavailable in automatic optimisation for the active licence.');
+  }
+  return runPs('auto-maintenance.ps1', 'Automatic maintenance', ['-Phase', phase]);
+});
+
 ipcMain.handle('pctg:get-system-analysis', () => {
   return getCachedAnalysis();
 });
@@ -1173,7 +1194,7 @@ ipcMain.handle("pctg:download-update", async () => {
 
 const { generateReport } = require('./report/report');
 const { getSystemInfo } = require('./report/systemInfo');
-const { analyzeSystem, applyOptimizations, getCachedAnalysis } = require('./report/system-analyzer');
+const { analyzeSystem, applyOptimizations, getCachedAnalysis, getDetailedSpecs } = require('./report/system-analyzer');
 
 ipcMain.handle('pctg:export-pdf', async (event, reportData) => {
   requireLicensedAction('Exporting reports');
@@ -1181,13 +1202,19 @@ ipcMain.handle('pctg:export-pdf', async (event, reportData) => {
   const sysInfo = getSystemInfo();
   const data = { ...sysInfo, ...reportData };
   const srcPath = await generateReport(data);
-  const { filePath } = await dialog.showSaveDialog(mainWindow, {
-    defaultPath: path.basename(srcPath),
-    filters: [{ name: 'PDF', extensions: ['pdf'] }]
-  });
-  if (!filePath) return;
-  fs.copyFileSync(srcPath, filePath);
-  fs.unlinkSync(srcPath);
+  let savedInPlace = false;
+  try {
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: path.basename(srcPath),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    });
+    if (canceled || !filePath) return { saved: false };
+    savedInPlace = path.resolve(srcPath).toLowerCase() === path.resolve(filePath).toLowerCase();
+    if (!savedInPlace) fs.copyFileSync(srcPath, filePath);
+    return { saved: true };
+  } finally {
+    if (!savedInPlace) await fs.promises.rm(srcPath, { force: true }).catch(() => {});
+  }
 });
 
 ipcMain.handle('pctg:generate-report', async (event, phases) => {
@@ -1237,25 +1264,13 @@ function getCpuUsage() {
 
 function getDiskInfo() {
   try {
-    const out = require('child_process').execSync(
-      'powershell -Command "Get-PSDrive C | Select-Object Used,Free | ConvertTo-Json"',
-      { encoding: 'utf-8', timeout: 5000 }
-    );
-    const info = JSON.parse(out.trim());
-    const total = info.Used + info.Free;
-    return { used: info.Used, free: info.Free, total, percent: total > 0 ? Math.round((info.Used / total) * 100) : 0 };
-  } catch { return { used: 0, free: 0, total: 107374182400, percent: 0 }; }
-}
-
-function getGpuInfo() {
-  try {
-    const out = require('child_process').execSync(
-      'powershell -Command "Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch \'Parsec|Microsoft Basic|Remote Display|Virtual|Hyper-V|RDP\' } | Select-Object -First 1 Name | ConvertTo-Json"',
-      { encoding: 'utf-8', timeout: 5000 }
-    );
-    const info = JSON.parse(out.trim());
-    return { model: info.Name || 'Unknown', usage: Math.round(Math.random() * 30 + 10) };
-  } catch { return { model: 'Unknown GPU', usage: 0 }; }
+    const drive = path.parse(process.env.SystemRoot || os.homedir()).root;
+    const disk = fs.statfsSync(drive);
+    const total = disk.blocks * disk.bsize;
+    const free = disk.bavail * disk.bsize;
+    const used = total - free;
+    return { used, free, total, percent: total > 0 ? Math.round((used / total) * 100) : 0 };
+  } catch { return null; }
 }
 
 ipcMain.handle('pctg:get-stats', () => {
@@ -1267,7 +1282,7 @@ ipcMain.handle('pctg:get-stats', () => {
   const cpuCores = cpus.length;
   const cpuUsage = getCpuUsage();
   const disk = getDiskInfo();
-  const gpu = getGpuInfo();
+  const gpu = licensedScanSpecs?.gpu;
 
   return {
     cpu: {
@@ -1434,7 +1449,7 @@ else { Write-Host "No Intel GPU detected. Ensure Intel graphics drivers are inst
 `
   };
   return new Promise((resolve, reject) => {
-    const ps = spawn('powershell.exe', ['-ExecutionPolicy', 'Bypass', '-Command', commands[brand]]);
+    const ps = spawn(windowsPowerShell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', commands[brand]], { windowsHide: true });
     let output = '';
     const label = brand.toUpperCase() + ' GPU Tweaks';
     ps.stdout.on('data', (data) => {
@@ -1464,18 +1479,17 @@ else { Write-Host "No Intel GPU detected. Ensure Intel graphics drivers are inst
 }
 
 ipcMain.handle('pctg:run-phase', async (event, phase) => {
-  if (!hasAccess(phase)) {
+  if (!hasAccess(phase === 'restore-open' ? 'restore' : phase)) {
     throw new Error(`Your license does not include "${phase}". Purchase the required tier at ${PAYPAL_URL}`);
   }
   trackEvent('phase', phase);
   const map = {
     'cleanup': 'cleanup.ps1',
-    'performance': 'performance.ps1',
-    'final': 'final_sweep.ps1',
     'pro': 'pro_mode.ps1',
     'fps': 'fps.ps1',
     'security': 'security.ps1',
     'restore': 'restore.ps1',
+    'restore-open': 'restore_run.ps1',
     'internet': 'internet.ps1',
     'winfix': 'winfix.ps1',
     'registry': 'registry.ps1',
@@ -1489,13 +1503,12 @@ ipcMain.handle('pctg:run-phase', async (event, phase) => {
   };
   const gpuPhases = { 'gpu-nvidia': 'nvidia', 'gpu-amd': 'amd', 'gpu-intel': 'intel' };
   const labels = {
-    'cleanup': 'Phase 1 — Clean & Clear',
-    'performance': 'Phase 2 — Performance Boost',
-    'final': 'Phase 3 — Final Sweep',
+    'cleanup': 'Temporary File Cleanup',
     'pro': 'PRO Mode',
     'fps': 'Gaming FPS Booster',
     'security': 'Security Hardening',
     'restore': 'Restore Point Creation',
+    'restore-open': 'Windows System Restore',
     'internet': 'Internet/WiFi Optimization',
     'winfix': '1‑Click WinFix',
     'registry': 'Registry Optimization',

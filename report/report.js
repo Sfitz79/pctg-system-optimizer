@@ -21,7 +21,7 @@ function generateReport(data) {
     .text('PCTG Optimizer Pro', 130, 50)
     .fontSize(12)
     .fillColor('#333333')
-    .text('Your PC. Faster. Cleaner. Smoother.', 130, 80);
+    .text('System scan and benchmark results', 130, 80);
 
   doc.moveDown(2);
 
@@ -44,15 +44,25 @@ function generateReport(data) {
     .fillColor('#4AF2A1')
     .text('System Information');
 
-  doc
-    .fontSize(12)
-    .fillColor('#333333')
-    .text(`OS: ${data.os}`)
-    .text(`CPU: ${data.cpu}`)
-    .text(`RAM: ${data.ram}`)
-    .text(`GPU: ${data.gpu}`);
+  const hardware = data.hardware?.length ? data.hardware : [
+    ['OS', data.os], ['CPU', data.cpu], ['RAM', data.ram], ['GPU', data.gpu]
+  ];
+  doc.fontSize(12).fillColor('#333333');
+  for (const [label, value] of hardware) doc.text(`${label}: ${value || 'Unavailable'}`);
 
   doc.moveDown();
+
+  if (data.benchmark?.length) {
+    doc.fontSize(14).fillColor('#26734c').text('Before-and-after benchmark');
+    doc.fontSize(11).fillColor('#333333');
+    if (data.benchmarkLabel) doc.text(`Compared with the launch baseline after ${data.benchmarkLabel}.`);
+    for (const [metric, before, after, change] of data.benchmark) {
+      doc.text(`${metric}: ${before} to ${after} (${change})`);
+    }
+    doc.moveDown(0.5);
+    doc.text('Canvas FPS measures Optimizer Pro. Web response can vary. Memory and free space are snapshots.');
+    doc.moveDown();
+  }
 
   doc
     .fontSize(14)
@@ -62,21 +72,15 @@ function generateReport(data) {
   doc
     .fontSize(12)
     .fillColor('#333333')
-    .list(data.phases);
+    .list(data.phases?.length ? data.phases : ['No completed actions recorded.']);
 
   doc.moveDown();
 
-  doc
-    .fontSize(14)
-    .fillColor('#4AF2A1')
-    .text('Recommendations');
-
-  doc
-    .fontSize(12)
-    .fillColor('#333333')
-    .list(data.recommendations);
-
-  doc.moveDown();
+  if (data.recommendations?.length) {
+    doc.fontSize(14).fillColor('#26734c').text('Recommendations');
+    doc.fontSize(12).fillColor('#333333').list(data.recommendations);
+    doc.moveDown();
+  }
 
   doc
     .fontSize(10)

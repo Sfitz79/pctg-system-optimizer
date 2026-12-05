@@ -1,6 +1,8 @@
 [Setup]
 AppName=PCTG Optimizer Pro
-AppVersion=1.5.0
+AppVersion=1.5.1
+VersionInfoVersion=1.5.1.0
+VersionInfoProductVersion=1.5.1
 AppPublisher=PcTechGuyOnline
 AppPublisherURL=https://pctechguyonline.com
 AppSupportURL=https://pctechguyonline.com
